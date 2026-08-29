@@ -21,6 +21,11 @@ internal static class Program
             DefectSourceIdentityTests.Run();
             return Report("shell_defect_source_identity_tests");
         }
+        if (args is ["--grainmend-recipe-only"])
+        {
+            GrainMendRecipeTests.Run();
+            return Report("shell_grainmend_recipe_tests");
+        }
         if (ShellDiagnostics.TryRun(args, out int diagnosticExitCode))
         {
             return diagnosticExitCode;

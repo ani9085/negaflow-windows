@@ -17,12 +17,59 @@ internal static class GrainMendRecipeTests
     public static void Run()
     {
         VerifyGrainMendRegionEdit();
+        VerifyManagedGrainMendAiProposal();
         VerifyGrainMendReviewSession();
         VerifyGrainMendClassReview();
         VerifyGrainMendHudProjection();
         VerifyGrainMendWorkspaceStateAndOverlay();
         VerifyManualToolFrameOwnership();
         VerifyGrainMendDetectCoordinator();
+    }
+
+    private static void VerifyManagedGrainMendAiProposal()
+    {
+        const int width = 6;
+        const int height = 4;
+        byte[] mask = new byte[width * height];
+        mask[(1 * width) + 1] = 240;
+        mask[(2 * width) + 4] = 220;
+
+        GrainMendDetectionResult detection = ManagedGrainMendReviewProposal.CreateDetection(
+            OkResult(),
+            mask,
+            width,
+            height,
+            sourceWidth: 600U,
+            sourceHeight: 400U,
+            roiX: 60U,
+            roiY: 40U,
+            roiWidth: 300U,
+            roiHeight: 200U,
+            threshold: 0.5,
+            falsePositiveRisk: true);
+        Check(detection is
+            {
+                ReviewProposal: not null,
+                Defects.Count: 2,
+                AcceptedPixels: 2UL,
+                AutomaticFalsePositiveRisk: true,
+            }, "grain_mend_ai_mask_becomes_reviewable_components");
+
+        IGrainMendReviewProposal proposal = detection.ReviewProposal!;
+        Check(proposal.TryHit(1, 1, 0U, out int first) && first == 0 &&
+            proposal.TryHit(4, 2, 0U, out int second) && second == 1,
+            "grain_mend_ai_mask_supports_component_hit_testing");
+        GrainMendAcceptedRegion? accepted = proposal.BuildAccepted([1, 0]);
+        Check(accepted is
+            {
+                RoiX: >= 60U,
+                RoiY: >= 40U,
+                Width: > 2U,
+                Height: > 2U,
+                IncludedComponentCount: 1UL,
+            } && accepted.RgbaMask.Length == accepted.Width * accepted.Height * 4,
+            "grain_mend_ai_mask_builds_a_bounded_raw_acceptance");
+        proposal.Dispose();
     }
 
     private static void VerifyManualToolFrameOwnership()
@@ -389,7 +436,7 @@ internal static class GrainMendRecipeTests
 
         state.SetSensitivity("frame-a", automatic: false, 99.0);
         Check(state.Sensitivity("frame-a", automatic: false) == GrainMendSensitivity.Maximum &&
-            state.Sensitivity("frame-a", automatic: true) == GrainMendSensitivity.Default &&
+            state.Sensitivity("frame-a", automatic: true) == GrainMendSensitivity.AutomaticDefault &&
             state.TakeSensitivityRedetectionRoi() == roi,
             "grain_mend_workspace_keeps_frame_and_mode_specific_sensitivity");
         state.SetMicroSpecks(
@@ -814,7 +861,10 @@ internal static class GrainMendRecipeTests
             coordinator.RunAsync(
                 detectFrame,
                 new DefectRect(0.0, 0.0, 1.0, 1.0),
-                GrainMendSensitivity.ToDetectionOptions(GrainMendSensitivity.Default, true),
+                GrainMendSensitivity.ToDetectionOptions(
+                    GrainMendSensitivity.DefaultFor(automatic: true),
+                    true,
+                    detectMicroSpecks: false),
                 outcome => seen = outcome,
                 detectRun).GetAwaiter().GetResult(),
             "grain_mend_detect_delivers");
@@ -838,11 +888,14 @@ internal static class GrainMendRecipeTests
                 detectFrame with { AutoLevels = true }).GetAwaiter().GetResult(),
             "grain_mend_recipe_refresh_ignores_metadata_but_detects_render_changes");
         Check(exporter.LastDetectOptions is
-            { DustSensitivity: 1.0, ScratchSensitivity: 1.0, ProtectDetail: 0.6,
-                RejectStructureLines: true, DetectMicroSpecks: true },
-            "grain_mend_detect_defaults_to_mac_auto_sensitivity_structure_rejection_and_micro_specks");
+            { RejectStructureLines: true, DetectMicroSpecks: false } conservativeAuto &&
+            Near(conservativeAuto.DustSensitivity, 0.5) &&
+            Near(conservativeAuto.ScratchSensitivity, 0.6) &&
+            Near(conservativeAuto.ProtectDetail, 0.6),
+            "grain_mend_detect_defaults_to_conservative_auto_sensitivity_structure_rejection_without_micro_specks");
 
         // 모드는 ROI 크기가 아니라 사용자의 Auto/Guided 선택으로 정합니다.
+        // Mode follows the user's Auto/Guided choice, not the ROI size.
         seen?.Dispose();
         seen = null;
         Check(
@@ -865,6 +918,104 @@ internal static class GrainMendRecipeTests
                 outcome => seen = outcome).GetAwaiter().GetResult() &&
             exporter.LastDetectOptions == new GrainMendDetectionOptions(0.0, 0.1, 0.6, false, true),
             "grain_mend_detect_forwards_guided_slider_tuning_without_structure_rejection");
+        seen?.Dispose();
+
+        FakeGrainMendReviewProposal nativeAiProposal = SingleDustProposal();
+        FakeGrainMendReviewProposal aiProposal = new(
+            2U,
+            2U,
+            [
+                new GrainMendComponent(
+                    GrainMendDefectClass.Dust,
+                    0.94,
+                    1UL,
+                    1U,
+                    1U,
+                    1U,
+                    1U,
+                    [new GrainMendPreviewPoint(1U, 1U)]),
+            ]);
+        exporter.DetectBehaviour = () => new GrainMendDetectionResult(
+            OkResult(),
+            2U,
+            2U,
+            1UL,
+            4UL,
+            2U,
+            2U,
+            0U,
+            0U,
+            2U,
+            2U,
+            nativeAiProposal.Components,
+            ReviewProposal: nativeAiProposal);
+        FakeAiMaskProposer aiProposer = new()
+        {
+            IsEnabled = true,
+            Behaviour = (context, _) => new GrainMendDetectionResult(
+                context.NativeDetection.Result,
+                2U,
+                2U,
+                1UL,
+                4UL,
+                2U,
+                2U,
+                0U,
+                0U,
+                2U,
+                2U,
+                aiProposal.Components,
+                ReviewProposal: aiProposal),
+        };
+        using DevelopRun aiRun = new();
+        seen = null;
+        Check(new GrainMendDetectCoordinator(exporter, dispatcher, aiProposer).RunAsync(
+                detectFrame,
+                new DefectRect(0.0, 0.0, 1.0, 1.0),
+                GrainMendSensitivity.ToDetectionOptions(
+                    GrainMendSensitivity.DefaultFor(automatic: true),
+                    automatic: true,
+                    detectMicroSpecks: false),
+                outcome => seen = outcome,
+                aiRun).GetAwaiter().GetResult() &&
+            ReferenceEquals(seen?.ReviewProposal, aiProposal) &&
+            nativeAiProposal.DisposeCount == 1 &&
+            aiProposer.CallCount == 1 &&
+            aiProposer.LastContext?.NativeDetection.ReviewProposal == nativeAiProposal &&
+            ReferenceEquals(aiProposer.LastRun, aiRun),
+            "grain_mend_detect_replaces_native_review_with_ai_proposal");
+        seen?.Dispose();
+
+        FakeGrainMendReviewProposal fallbackProposal = SingleDustProposal();
+        exporter.DetectBehaviour = () => new GrainMendDetectionResult(
+            OkResult(),
+            2U,
+            2U,
+            1UL,
+            4UL,
+            2U,
+            2U,
+            0U,
+            0U,
+            2U,
+            2U,
+            fallbackProposal.Components,
+            ReviewProposal: fallbackProposal);
+        FakeAiMaskProposer emptyAiProposer = new()
+        {
+            IsEnabled = true,
+            Behaviour = (_, _) => null,
+        };
+        seen = null;
+        Check(new GrainMendDetectCoordinator(exporter, dispatcher, emptyAiProposer).RunAsync(
+                detectFrame,
+                new DefectRect(0.0, 0.0, 1.0, 1.0),
+                automatic: true,
+                outcome => seen = outcome).GetAwaiter().GetResult() &&
+            ReferenceEquals(seen?.ReviewProposal, fallbackProposal) &&
+            fallbackProposal.DisposeCount == 0 &&
+            emptyAiProposer.CallCount == 1,
+            "grain_mend_detect_keeps_native_review_when_ai_proposal_is_empty");
         seen?.Dispose();
 
         // 아무것도 못 찾으면 항목이 없고, 그것은 실패가 아닙니다.

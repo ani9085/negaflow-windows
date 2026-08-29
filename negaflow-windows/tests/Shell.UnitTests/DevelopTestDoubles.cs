@@ -281,6 +281,29 @@ internal sealed class FakeGrainMendReviewProposal : IGrainMendReviewProposal
     }
 }
 
+internal sealed class FakeAiMaskProposer : IGrainMendAiMaskProposer
+{
+    public bool IsEnabled { get; init; }
+
+    public int CallCount { get; private set; }
+
+    public GrainMendAiProposalContext? LastContext { get; private set; }
+
+    public DevelopRun? LastRun { get; private set; }
+
+    public Func<GrainMendAiProposalContext, DevelopRun?, GrainMendDetectionResult?>? Behaviour { get; init; }
+
+    public Task<GrainMendDetectionResult?> TryProposeAsync(
+        GrainMendAiProposalContext context,
+        DevelopRun? run = null)
+    {
+        ++CallCount;
+        LastContext = context;
+        LastRun = run;
+        return Task.FromResult(Behaviour?.Invoke(context, run));
+    }
+}
+
 internal static class DevelopTestResults
 {
     public static DevelopExportResult CancelledResult() => new(

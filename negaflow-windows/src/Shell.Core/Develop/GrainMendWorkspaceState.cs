@@ -345,7 +345,7 @@ public sealed class GrainMendWorkspaceState
     {
         if (!sensitivityByFrame.TryGetValue(frameId, out SensitivityValues values))
         {
-            return GrainMendSensitivity.Default;
+            return GrainMendSensitivity.DefaultFor(automatic);
         }
         return automatic ? values.Automatic : values.Guided;
     }
@@ -355,7 +355,7 @@ public sealed class GrainMendWorkspaceState
         SensitivityValues prior = sensitivityByFrame.TryGetValue(frameId, out SensitivityValues values)
             ? values
             : SensitivityValues.Default;
-        double clamped = GrainMendSensitivity.Clamp(value);
+        double clamped = GrainMendSensitivity.ClampFor(value, automatic);
         sensitivityByFrame[frameId] = automatic
             ? prior with { Automatic = clamped }
             : prior with { Guided = clamped };
@@ -405,8 +405,8 @@ public sealed class GrainMendWorkspaceState
     private readonly record struct SensitivityValues(double Automatic, double Guided)
     {
         public static SensitivityValues Default { get; } = new(
-            GrainMendSensitivity.Default,
-            GrainMendSensitivity.Default);
+            GrainMendSensitivity.AutomaticDefault,
+            GrainMendSensitivity.GuidedDefault);
     }
 
     private readonly record struct MicroSpeckValues(bool Automatic, bool Guided);

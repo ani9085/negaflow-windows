@@ -13,7 +13,7 @@ internal sealed class DevelopGrainMendOptions
     {
         return view.panel?.SelectedFrame is { } frame
             ? view.grainMend.Sensitivity(frame.Id, automatic)
-            : GrainMendSensitivity.Default;
+            : GrainMendSensitivity.DefaultFor(automatic);
     }
 
     internal void SetSensitivity(bool automatic, double value)
@@ -42,7 +42,7 @@ internal sealed class DevelopGrainMendOptions
             ? automatic
                 ? preferences.AutoDefectDetectsMicroSpecks
                 : preferences.GuidedDefectDetectsMicroSpecks
-            : true;
+            : !automatic;
 
     internal void SetMicroSpecks(bool automatic, bool enabled)
     {

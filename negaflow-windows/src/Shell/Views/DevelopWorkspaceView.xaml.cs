@@ -250,7 +250,8 @@ public sealed partial class DevelopWorkspaceView : UserControl
                 workspaceState?.Current.ClippingOverlayEnabled == true;
             GrainMendPanel.SetDetectCoordinator(new GrainMendDetectCoordinator(
                 new NativeDevelopExporterAdapter(),
-                uiDispatcher));
+                uiDispatcher,
+                new OnnxDirectMlGrainMendAiMaskProposer()));
             autoAdjustCoordinator = new AutoAdjustCoordinator(
                 new NativeDevelopExporterAdapter(),
                 uiDispatcher);

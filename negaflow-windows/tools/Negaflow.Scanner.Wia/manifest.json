@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "protocolVersion": 2,
+  "id": "negaflow-scanner-wia-local",
+  "name": "Negaflow WIA Local",
+  "executable": "Negaflow.Scanner.Wia.exe",
+  "kind": "scanner",
+  "license": "local-development",
+  "homepage": "https://github.com/ani9085/negaflow-windows",
+  "pluginVersion": "0.1.0"
+}

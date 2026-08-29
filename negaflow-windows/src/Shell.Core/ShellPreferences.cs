@@ -111,7 +111,7 @@ public sealed record ShellPreferences
     /// 자동 결함 도구가 미세 반점까지 찾을지의 **기본값**입니다. 프레임마다 따로 끄고 켜는
     /// 것과 별개로, 새로 여는 도구가 무엇으로 시작할지를 정합니다.
     /// </summary>
-    public bool AutoDefectDetectsMicroSpecks { get; init; } = true;
+    public bool AutoDefectDetectsMicroSpecks { get; init; } = false;
 
     /// <summary>가이드 결함 도구의 같은 기본값입니다.</summary>
     public bool GuidedDefectDetectsMicroSpecks { get; init; } = true;

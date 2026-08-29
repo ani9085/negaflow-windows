@@ -224,7 +224,7 @@ internal static class GrainMendDetectionOverlayDiagnostics
                 frame,
                 roi,
                 GrainMendSensitivity.ToDetectionOptions(
-                    GrainMendSensitivity.Default,
+                    GrainMendSensitivity.DefaultFor(automatic),
                     automatic),
                 outcome =>
                 {

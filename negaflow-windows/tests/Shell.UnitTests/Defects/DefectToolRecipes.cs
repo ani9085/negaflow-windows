@@ -197,7 +197,7 @@ internal static class DefectToolRecipes
             return null;
         }
         GrainMendDetectionOptions options = GrainMendSensitivity.ToDetectionOptions(
-            GrainMendSensitivity.Default,
+            GrainMendSensitivity.DefaultFor(automatic),
             automatic);
         Stopwatch clock = Stopwatch.StartNew();
         GrainMendDetectionResult detected = exporter.DetectGrainMend(request, roi, options);

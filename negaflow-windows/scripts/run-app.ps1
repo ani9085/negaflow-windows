@@ -97,6 +97,20 @@ function Resolve-MakeAppx {
     throw 'makeappx.exe was not found. Install the Windows 10/11 SDK first.'
 }
 
+function Resolve-DotNet {
+    $localCandidate = Join-Path $env:USERPROFILE '.dotnet\dotnet.exe'
+    if (Test-Path -LiteralPath $localCandidate -PathType Leaf) {
+        return $localCandidate
+    }
+
+    $command = Get-Command dotnet -ErrorAction SilentlyContinue
+    if ($null -ne $command) {
+        return $command.Source
+    }
+
+    throw 'dotnet.exe was not found. Install the .NET SDK first.'
+}
+
 if (-not $SkipBuild) {
     Write-Host "[run-app] native: $nativePreset" -ForegroundColor Cyan
     & (Join-Path $PSScriptRoot 'build.ps1') -Preset $nativePreset
@@ -109,7 +123,7 @@ if (-not $SkipBuild) {
         Remove-Item -LiteralPath $packageDirectory -Recurse -Force
     }
     # 자체 포함으로 만든다. 등록된 패키지 안에서는 공유 런타임을 찾지 않기 때문이다.
-    & dotnet build $shellProject --configuration $Configuration --runtime $runtimeIdentifier `
+    & (Resolve-DotNet) build $shellProject --configuration $Configuration --runtime $runtimeIdentifier `
         --self-contained true -p:Platform=$Architecture -p:WindowsAppSDKSelfContained=false `
         -p:WindowsPackageType=MSIX -p:EnableMsixTooling=true `
         -p:AppxPackageSigningEnabled=false -p:GenerateAppxPackageOnBuild=true `

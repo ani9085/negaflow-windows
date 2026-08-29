@@ -350,7 +350,7 @@ internal static class DevelopPipelineDiagnostics
     {
 
         GrainMendDetectionOptions currentUi = GrainMendSensitivity.ToDetectionOptions(
-            GrainMendSensitivity.Default,
+            GrainMendSensitivity.DefaultFor(automatic: true),
             automatic: true,
             detectMicroSpecks: true);
         (string Name, GrainMendDetectionOptions Options)[] profiles =

@@ -169,13 +169,18 @@ public sealed class GrainMendDetectCoordinator
 
     private readonly IDevelopExporter exporter;
     private readonly IUiDispatcher dispatcher;
+    private readonly IGrainMendAiMaskProposer aiMaskProposer;
 
-    public GrainMendDetectCoordinator(IDevelopExporter exporter, IUiDispatcher dispatcher)
+    public GrainMendDetectCoordinator(
+        IDevelopExporter exporter,
+        IUiDispatcher dispatcher,
+        IGrainMendAiMaskProposer? aiMaskProposer = null)
     {
         ArgumentNullException.ThrowIfNull(exporter);
         ArgumentNullException.ThrowIfNull(dispatcher);
         this.exporter = exporter;
         this.dispatcher = dispatcher;
+        this.aiMaskProposer = aiMaskProposer ?? DisabledGrainMendAiMaskProposer.Instance;
     }
 
     /// <summary>
@@ -192,7 +197,10 @@ public sealed class GrainMendDetectCoordinator
         return await RunAsync(
             frame,
             roi,
-            GrainMendSensitivity.ToDetectionOptions(GrainMendSensitivity.Default, automatic),
+            GrainMendSensitivity.ToDetectionOptions(
+                GrainMendSensitivity.DefaultFor(automatic),
+                automatic,
+                detectMicroSpecks: !automatic),
             onCompleted).ConfigureAwait(false);
     }
 
@@ -262,6 +270,34 @@ public sealed class GrainMendDetectCoordinator
                     onCompleted);
             }
 
+            GrainMendAiProposalStatus aiStatus = await TryRunAiProposalAsync(
+                frame,
+                request,
+                roi,
+                options,
+                detected,
+                run).ConfigureAwait(false);
+            if (aiStatus.Detection is { ReviewProposal: not null } aiDetection)
+            {
+                if (!ReferenceEquals(detected.ReviewProposal, aiDetection.ReviewProposal))
+                {
+                    proposal?.Dispose();
+                }
+                detected = aiDetection;
+                proposal = detected.ReviewProposal;
+                sourceAfter = GrainMendDetectionToken.ReadSourceIdentity(frame.SourcePath);
+                if (sourceAfter is null ||
+                    !GrainMendDetectionToken.TryCreate(
+                        frame, request, sourceAfter, out detectionToken))
+                {
+                    proposal?.Dispose();
+                    proposal = null;
+                    return Deliver(
+                        GrainMendDetectOutcome.Faulted("grain_mend_detection_input_changed"),
+                        onCompleted);
+                }
+            }
+
             if (proposal is null &&
                 (detected.AcceptedPixels != 0UL || detected.Defects.Count != 0))
             {
@@ -287,6 +323,9 @@ public sealed class GrainMendDetectCoordinator
                 detected.RoiHeight,
                 detected.AcceptedPixels,
                 detected.MaskByteCount,
+                detected.AutomaticFalsePositiveRisk,
+                detected.AutomaticCandidatePixelFraction,
+                ai = aiStatus.Trace,
                 exactReviewCreated = proposal is not null,
             });
             GrainMendDetectOutcome outcome = new(
@@ -311,6 +350,40 @@ public sealed class GrainMendDetectCoordinator
                 exception = error.GetType().Name,
             });
             return Deliver(GrainMendDetectOutcome.Faulted(error.Message), onCompleted);
+        }
+    }
+
+    private async Task<GrainMendAiProposalStatus> TryRunAiProposalAsync(
+        LibraryFrameSnapshot frame,
+        DevelopExportRequest request,
+        DefectRect roi,
+        GrainMendDetectionOptions options,
+        GrainMendDetectionResult nativeDetection,
+        DevelopRun? run)
+    {
+        if (!aiMaskProposer.IsEnabled || run is { IsCancelRequested: true })
+        {
+            return GrainMendAiProposalStatus.Skipped();
+        }
+        Stopwatch clock = Stopwatch.StartNew();
+        try
+        {
+            GrainMendDetectionResult? proposed = await aiMaskProposer.TryProposeAsync(
+                new GrainMendAiProposalContext(frame, request, roi, options, nativeDetection),
+                run).ConfigureAwait(false);
+            clock.Stop();
+            if (proposed is { Result.Succeeded: true, ReviewProposal: not null } aiDetection)
+            {
+                return GrainMendAiProposalStatus.Replaced(aiDetection, clock.ElapsedMilliseconds);
+            }
+            proposed?.ReviewProposal?.Dispose();
+            return GrainMendAiProposalStatus.Fallback("empty", clock.ElapsedMilliseconds);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or
+            ArgumentException or InvalidOperationException or NotSupportedException or
+            NativeBootstrapException)
+        {
+            return GrainMendAiProposalStatus.Fallback(error.GetType().Name, clock.ElapsedMilliseconds);
         }
     }
 
